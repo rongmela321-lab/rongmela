@@ -60,6 +60,20 @@
                                         <input type="number" name="product_number" class="form-control" value="@if($lims_pos_setting_data){{$lims_pos_setting_data->product_number}}@endif" required />
                                     </div>
                                 </div>
+                                <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label>{{\Illuminate\Support\Facades\Lang::has('db.Default Account for Card Sale') ? __('db.Default Account for Card Sale') : 'Default Account for Card Sale'}} <x-info title="Card sales in POS and Add Sale will use this account when the Account dropdown is left on the default account" type="info" /></label>
+                                        @if($lims_pos_setting_data)
+                                        <input type="hidden" name="card_account_id_hidden" value="{{$lims_pos_setting_data->card_account_id}}">
+                                        @endif
+                                        <select name="card_account_id" id="card_account_id" class="selectpicker form-control" data-live-search="true" data-live-search-style="begins" title="Use Default Account">
+                                            <option value="">Use Default Account</option>
+                                            @foreach($lims_account_list as $account)
+                                            <option value="{{$account->id}}">{{$account->name}}@if($account->account_no) ({{$account->account_no}})@endif</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                </div>
                             </div>
                             <div class="row">
                                 <div class="col-md-3 mt-2 mb-2">
@@ -279,6 +293,9 @@
     $('select[name="customer_id"]').val($("input[name='customer_id_hidden']").val());
     $('select[name="biller_id"]').val($("input[name='biller_id_hidden']").val());
     $('select[name="warehouse_id"]').val($("input[name='warehouse_id_hidden']").val());
+    if ($("input[name='card_account_id_hidden']").length) {
+        $('select[name="card_account_id"]').val($("input[name='card_account_id_hidden']").val());
+    }
     $('.selectpicker').selectpicker('refresh');
 
     if($('input[name="invoice_size"]:checked').val() == 'thermal'){

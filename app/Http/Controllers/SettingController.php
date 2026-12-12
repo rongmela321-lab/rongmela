@@ -694,7 +694,7 @@ class SettingController extends Controller
         return redirect()->back()->with('message', __('db.Data updated successfully'));
 
     }
-    public function posSetting()
+    private function ensurePosSettingColumns(): void
     {
         if (!Schema::hasColumn('pos_setting', 'send_whatsapp')) {
             Schema::table('pos_setting', function ($table) {
@@ -703,9 +703,21 @@ class SettingController extends Controller
             });
         }
 
+        if (!Schema::hasColumn('pos_setting', 'card_account_id')) {
+            Schema::table('pos_setting', function ($table) {
+                $table->integer('card_account_id')->nullable()->after('biller_id');
+            });
+        }
+    }
+
+    public function posSetting()
+    {
+        $this->ensurePosSettingColumns();
+
         $lims_customer_list = Customer::where('is_active', true)->get();
         $lims_warehouse_list = Warehouse::where('is_active', true)->get();
         $lims_biller_list = Biller::where('is_active', true)->get();
+        $lims_account_list = Account::where('is_active', true)->get();
         $lims_pos_setting_data = PosSetting::latest()->first();
 
         if($lims_pos_setting_data)
@@ -727,6 +739,7 @@ class SettingController extends Controller
             'lims_customer_list',
             'lims_warehouse_list',
             'lims_biller_list',
+            'lims_account_list',
             'lims_pos_setting_data',
             'options',
             'whatsapp_setting',
@@ -738,6 +751,8 @@ class SettingController extends Controller
     {
         if(!env('USER_VERIFIED'))
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
+
+        $this->ensurePosSettingColumns();
 
         $data = $request->all();
 
@@ -761,6 +776,9 @@ class SettingController extends Controller
         $pos_setting->customer_id = $data['customer_id'];
         $pos_setting->warehouse_id = $data['warehouse_id'];
         $pos_setting->biller_id = $data['biller_id'];
+        $pos_setting->card_account_id = !empty($data['card_account_id'])
+            ? Account::where('id', (int) $data['card_account_id'])->where('is_active', true)->value('id')
+            : null;
         $pos_setting->product_number = $data['product_number'];
         $pos_setting->payment_options = $options;
 

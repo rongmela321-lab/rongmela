@@ -1189,6 +1189,14 @@ class SaleController extends Controller
                 }
             }
             else if($data['payment_status'] == 3 || $data['payment_status'] == 4 || ($data['payment_status'] == 2 && $data['pos'] && $data['paid_amount'] > 0)) {
+                $lims_account_data = Account::where('is_default', true)->first();
+                $default_account_id = $lims_account_data ? (int) $lims_account_data->id : null;
+                $lims_pos_setting_data = PosSetting::latest()->first();
+                $card_account_id = ($lims_pos_setting_data && !empty($lims_pos_setting_data->card_account_id))
+                    ? Account::where('id', (int) $lims_pos_setting_data->card_account_id)->where('is_active', true)->value('id')
+                    : null;
+                $card_account_id = $card_account_id ? (int) $card_account_id : null;
+
                 foreach($data['paid_by_id'] as $key=>$value)
                 {
                     if($data['paid_amount'][$key] > 0) {
@@ -1235,11 +1243,12 @@ class SaleController extends Controller
 
                         if($cash_register_data)
                             $lims_payment_data->cash_register_id = $cash_register_data->id;
-                        $lims_account_data = Account::where('is_default', true)->first();
-                        if(!empty($data['account_id']) && $data['account_id'] != 0)
-                            $lims_payment_data->account_id = $data['account_id'];
-                        else
-                            $lims_payment_data->account_id = $lims_account_data->id;
+                        $lims_payment_data->account_id = $this->resolveSalePaymentAccountId(
+                            $data,
+                            $paying_method,
+                            $default_account_id,
+                            $card_account_id
+                        );
                         $lims_payment_data->sale_id = $lims_sale_data->id;
                         $data['payment_reference'] = 'spr-'.date("Ymd").'-'.date("his");
                         $lims_payment_data->payment_reference = $data['payment_reference'];
@@ -1262,13 +1271,12 @@ class SaleController extends Controller
 
                         $lims_payment_data = Payment::latest()->first();
                         $data['payment_id'] = $lims_payment_data->id;
-                        $lims_pos_setting_data = PosSetting::latest()->first();
                         // Check Payment Method is Card
                         if($paying_method == 'Credit Card'){
                             $cardDetails = [];
-                            $cardDetails['card_number'] = $data['card_number'];
-                            $cardDetails['card_holder_name'] = $data['card_holder_name'];
-                            $cardDetails['card_type'] = $data['card_type'];
+                            $cardDetails['card_number'] = $data['card_number'] ?? null;
+                            $cardDetails['card_holder_name'] = $data['card_holder_name'] ?? null;
+                            $cardDetails['card_type'] = $data['card_type'] ?? null;
                             $data['charge_id'] = '12345';
                             $data['data'] = json_encode($cardDetails);
 
@@ -1540,6 +1548,27 @@ class SaleController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Use the POS card default account for Credit Card payments unless the cashier
+     * explicitly picked a non-default account on the sale screen.
+     */
+    private function resolveSalePaymentAccountId(array $data, string $payingMethod, ?int $defaultAccountId, ?int $cardAccountId): ?int
+    {
+        $requestedAccountId = (!empty($data['account_id']) && $data['account_id'] != 0)
+            ? (int) $data['account_id']
+            : null;
+
+        if (
+            $payingMethod === 'Credit Card'
+            && $cardAccountId
+            && ($requestedAccountId === null || $requestedAccountId === $defaultAccountId)
+        ) {
+            return $cardAccountId;
+        }
+
+        return $requestedAccountId ?? $defaultAccountId;
     }
 
     private function generateInvoiceName($default){
