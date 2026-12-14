@@ -3,13 +3,16 @@
 namespace App\Http\Controllers;
 
 use Auth;
+use App\Models\Account;
 use App\Models\Sale;
 use App\Models\Expense;
 use App\Models\Payment;
 use App\Models\Returns;
 use App\Models\CashRegister;
+use App\Models\MoneyTransfer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class CashRegisterController extends Controller
 {
@@ -31,38 +34,67 @@ class CashRegisterController extends Controller
 		return redirect()->back()->with('message', __('db.Cash register created successfully'));
 	}
 
+	private function ensureMoneyTransferCashRegisterColumn(): void
+	{
+		if (!Schema::hasColumn('money_transfers', 'cash_register_id')) {
+			Schema::table('money_transfers', function ($table) {
+				$table->integer('cash_register_id')->nullable()->after('amount');
+			});
+		}
+	}
+
+	/**
+	 * Auto-link unassigned expenses, supplier payments, and transfers into Cash in Hand
+	 * created during the active cash register session.
+	 */
+	private function linkUnassignedTransactions(CashRegister $cash_register_data, ?int $defaultAccountId): void
+	{
+		Expense::where(function($q) {
+			$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
+		})
+		->where(function($q) use ($cash_register_data) {
+			$q->where('warehouse_id', $cash_register_data->warehouse_id)
+			  ->orWhere('user_id', $cash_register_data->user_id);
+		})
+		->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
+		->update(['cash_register_id' => $cash_register_data->id]);
+
+		Payment::where(function($q) {
+			$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
+		})
+		->whereNotNull('purchase_id')
+		->where(function($q) use ($cash_register_data) {
+			$q->where('user_id', $cash_register_data->user_id)
+			  ->orWhereExists(function ($subQuery) use ($cash_register_data) {
+				  $subQuery->select(DB::raw(1))
+						   ->from('purchases')
+						   ->whereColumn('purchases.id', 'payments.purchase_id')
+						   ->where('purchases.warehouse_id', $cash_register_data->warehouse_id);
+			  });
+		})
+		->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
+		->update(['cash_register_id' => $cash_register_data->id]);
+
+		if ($defaultAccountId) {
+			MoneyTransfer::where(function($q) {
+				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
+			})
+			->where('to_account_id', $defaultAccountId)
+			->where('from_account_id', '!=', $defaultAccountId)
+			->where('created_at', '>=', $cash_register_data->created_at)
+			->update(['cash_register_id' => $cash_register_data->id]);
+		}
+	}
+
 	public function getDetails($id)
 	{
+		$this->ensureMoneyTransferCashRegisterColumn();
 		$cash_register_data = CashRegister::find($id);
+		$defaultAccountId = Account::where('is_default', true)->value('id');
+		$defaultAccountId = $defaultAccountId ? (int) $defaultAccountId : null;
 
 		if ($cash_register_data && $cash_register_data->status) {
-			// Auto-link unassigned expenses created during this open register session
-			Expense::where(function($q) {
-				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
-			})
-			->where(function($q) use ($cash_register_data) {
-				$q->where('warehouse_id', $cash_register_data->warehouse_id)
-				  ->orWhere('user_id', $cash_register_data->user_id);
-			})
-			->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
-			->update(['cash_register_id' => $cash_register_data->id]);
-
-			// Auto-link unassigned supplier payments created during this open register session
-			Payment::where(function($q) {
-				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
-			})
-			->whereNotNull('purchase_id')
-			->where(function($q) use ($cash_register_data) {
-				$q->where('user_id', $cash_register_data->user_id)
-				  ->orWhereExists(function ($subQuery) use ($cash_register_data) {
-					  $subQuery->select(DB::raw(1))
-							   ->from('purchases')
-							   ->whereColumn('purchases.id', 'payments.purchase_id')
-							   ->where('purchases.warehouse_id', $cash_register_data->warehouse_id);
-				  });
-			})
-			->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
-			->update(['cash_register_id' => $cash_register_data->id]);
+			$this->linkUnassignedTransactions($cash_register_data, $defaultAccountId);
 		}
 
 		$data['cash_in_hand'] = $cash_register_data->cash_in_hand;
@@ -114,43 +146,27 @@ class CashRegisterController extends Controller
 										->sum(DB::raw('amount / exchange_rate'));
 		$data['total_sale_return'] = Returns::where('cash_register_id', $cash_register_data->id)->sum(DB::raw('grand_total / exchange_rate'));
 		$data['total_expense'] = Expense::where('cash_register_id', $cash_register_data->id)->sum('amount');
-		$data['total_cash'] = $data['cash_in_hand'] + $data['cash_payment'] - ($data['total_sale_return'] + $data['total_expense'] + $data['total_supplier_payment']);
-		$data['total_balance'] = $data['cash_in_hand'] + $data['total_payment'] - ($data['total_sale_return'] + $data['total_expense'] + $data['total_supplier_payment']);
+		$data['card_to_cash_transfer'] = $defaultAccountId
+			? MoneyTransfer::where('cash_register_id', $cash_register_data->id)
+				->where('to_account_id', $defaultAccountId)
+				->where('from_account_id', '!=', $defaultAccountId)
+				->sum('amount')
+			: 0;
+		$deductions = $data['total_sale_return'] + $data['total_expense'] + $data['total_supplier_payment'];
+		$data['daily_cash'] = $data['cash_payment'] - $deductions;
+		$data['total_cash'] = $data['cash_in_hand'] + $data['cash_payment'] + $data['card_to_cash_transfer'] - $deductions;
+		$data['total_balance'] = $data['cash_in_hand'] + $data['total_payment'] - $deductions;
 		$data['status'] = $cash_register_data->status;
 		return $data;
 	}
 
 	public function close(Request $request)
 	{
+		$this->ensureMoneyTransferCashRegisterColumn();
 		$cash_register_data = CashRegister::find($request->cash_register_id);
 		if ($cash_register_data) {
-			// Auto-link unassigned expenses created during this open register session
-			Expense::where(function($q) {
-				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
-			})
-			->where(function($q) use ($cash_register_data) {
-				$q->where('warehouse_id', $cash_register_data->warehouse_id)
-				  ->orWhere('user_id', $cash_register_data->user_id);
-			})
-			->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
-			->update(['cash_register_id' => $cash_register_data->id]);
-
-			// Auto-link unassigned supplier payments created during this open register session
-			Payment::where(function($q) {
-				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
-			})
-			->whereNotNull('purchase_id')
-			->where(function($q) use ($cash_register_data) {
-				$q->where('user_id', $cash_register_data->user_id)
-				  ->orWhereExists(function ($subQuery) use ($cash_register_data) {
-					  $subQuery->select(DB::raw(1))
-							   ->from('purchases')
-							   ->whereColumn('purchases.id', 'payments.purchase_id')
-							   ->where('purchases.warehouse_id', $cash_register_data->warehouse_id);
-				  });
-			})
-			->whereDate('created_at', '>=', date('Y-m-d', strtotime($cash_register_data->created_at)))
-			->update(['cash_register_id' => $cash_register_data->id]);
+			$defaultAccountId = Account::where('is_default', true)->value('id');
+			$this->linkUnassignedTransactions($cash_register_data, $defaultAccountId ? (int) $defaultAccountId : null);
 
 			$cash_register_data->closing_balance = $request->closing_balance;
 			$cash_register_data->actual_cash = $request->actual_cash;

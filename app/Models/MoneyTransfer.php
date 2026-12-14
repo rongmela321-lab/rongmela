@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class MoneyTransfer extends Model
 {
-    protected $fillable = ['reference_no', 'from_account_id', 'to_account_id', 'amount', 'created_at'];
+    protected $fillable = ['reference_no', 'from_account_id', 'to_account_id', 'amount', 'cash_register_id', 'created_at'];
 
     public function fromAccount()
     {

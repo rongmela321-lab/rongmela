@@ -102,6 +102,14 @@
                                   <td id="total_expense" class="text-right"></td>
                                 </tr>
                                 <tr>
+                                  <td>{{ _trans('Card/Bank to Cash in Hand', 'Card/Bank to Cash in Hand') }}:</td>
+                                  <td id="card_to_cash_transfer" class="text-right">0</td>
+                                </tr>
+                                <tr>
+                                  <td><strong>{{ _trans('Daily Cash (After Expense)', 'Daily Cash (After Expense)') }}:</strong></td>
+                                  <td id="daily_cash" class="text-right font-weight-bold text-primary">0</td>
+                                </tr>
+                                <tr>
                                   <td><strong>{{__('db.Total Cash')}} ({{__('db.Total Cash (in Drawer)')}}):</strong></td>
                                   <td id="total_cash" class="text-right font-weight-bold text-success"></td>
                                 </tr>
@@ -160,6 +168,8 @@
               $('#register-details-modal #paypal_payment').text(data['paypal_payment']);
               $('#register-details-modal #total_sale_return').text(data['total_sale_return']);
               $('#register-details-modal #total_expense').text(data['total_expense']);
+              $('#register-details-modal #card_to_cash_transfer').text(data['card_to_cash_transfer']);
+              $('#register-details-modal #daily_cash').text(data['daily_cash']);
               $('#register-details-modal #total_cash').text(data['total_cash']);
               $('#register-details-modal #total_balance').text(data['total_balance']);
               $('#register-details-modal input[name=cash_register_id]').val(id);

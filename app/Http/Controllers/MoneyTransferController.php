@@ -37,7 +37,7 @@ class MoneyTransferController extends Controller
         $data['reference_no'] = 'mtr-' . date("Ymd") . '-'. date("his");
         if (isset($data['created_at']) && !empty($data['created_at'])) {
             $data['created_at'] = function_exists('normalize_to_sql_datetime')
-                ? normalize_to_sql_datetime($data['created_at'])
+                ? normalize_to_sql_datetime($data['created_at'], true)
                 : date('Y-m-d H:i:s', strtotime($data['created_at']));
         }
         MoneyTransfer::create($data);
@@ -49,7 +49,7 @@ class MoneyTransferController extends Controller
         $data = $request->all();
         if (isset($data['created_at']) && !empty($data['created_at'])) {
             $data['created_at'] = function_exists('normalize_to_sql_datetime')
-                ? normalize_to_sql_datetime($data['created_at'])
+                ? normalize_to_sql_datetime($data['created_at'], true)
                 : date('Y-m-d H:i:s', strtotime($data['created_at']));
         }
         MoneyTransfer::find($data['id'])->update($data);
