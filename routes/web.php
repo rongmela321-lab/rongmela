@@ -412,6 +412,7 @@ Route::group(['middleware' => ['common', 'auth', 'active']], function () {
         Route::get('sales/get-sold-items/{id}', 'getSoldItem');
         Route::post('sales/sendsms', 'sendSMS')->name('sale.sendsms');
         Route::post('sales/whatsapp-notification', 'whatsappNotificationSend')->name('sale.wappnotification');
+        Route::get('sales/web-whatsapp/{id}', 'sendViaWebWhatsapp')->name('sale.webWhatsapp');
         Route::get('customer-sales/{customer_id}', 'customerSales')->name('sales.customer');
     });
     Route::resource('sales', SaleController::class)->except('show');

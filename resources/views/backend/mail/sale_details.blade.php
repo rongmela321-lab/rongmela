@@ -122,7 +122,7 @@
                             </tbody>
                         </table>
 
-                        <p>Thank you for shopping with Rong Mela Shop! We truly appreciate your business and look forward to welcoming you again soon.</p>
+                        <p>Thank you for shopping with Rong Mela! We truly appreciate your business and look forward to welcoming you again soon. Please visit Rong Mela, 165 Number Shop, New Market, Khulna again!</p>
                     </td>
                 </tr>
               </table>

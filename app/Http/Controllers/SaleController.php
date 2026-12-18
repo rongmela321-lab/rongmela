@@ -585,6 +585,11 @@ class SaleController extends Controller
                             <i class="fa fa-whatsapp"></i> '.__('db.Invoice to Whatsapp').'
                         </button>
                     </form>
+                </li>
+                <li>
+                    <a href="'.route('sale.webWhatsapp', $sale->id).'" target="_blank" class="btn btn-link">
+                        <i class="fa fa-whatsapp"></i> '._trans('Send via Web WhatsApp', 'Send via Web WhatsApp').'
+                    </a>
                 </li>';
 
                 $nestedData['options'] .=
@@ -1540,6 +1545,146 @@ class SaleController extends Controller
         return null;
     }
 
+    private function resolveWhatsappPhoneForWeb($customer): ?string
+    {
+        if (!$customer) {
+            return null;
+        }
+
+        foreach ([$customer->wa_number ?? '', $customer->phone_number ?? ''] as $candidate) {
+            $raw = trim((string) $candidate);
+            if ($raw === '' || in_array(strtolower($raw), ['null', 'n/a'], true)) {
+                continue;
+            }
+            $digits = preg_replace('/\D/', '', $raw);
+            if (preg_match('/^01[3-9]\d{8}$/', $digits)) {
+                return '88' . $digits;
+            }
+            if (preg_match('/^8801[3-9]\d{8}$/', $digits)) {
+                return $digits;
+            }
+            if (preg_match('/^[1-9]\d{9,14}$/', $digits)) {
+                return $digits;
+            }
+        }
+
+        return null;
+    }
+
+    private function buildWebWhatsappSaleMessage($customer, $sale): string
+    {
+        $generalSetting = cache()->get('general_setting') ?? GeneralSetting::latest()->first();
+        $decimal = (int) ($generalSetting->decimal ?? 2);
+        $currencyCode = '';
+        if (!empty($sale->currency_id)) {
+            $currencyCode = (string) (DB::table('currencies')->where('id', $sale->currency_id)->value('code') ?? '');
+        }
+        if ($currencyCode === '') {
+            $currencyCode = (string) (cache()->get('currency')->code ?? config('currency') ?? '');
+        }
+        $fmt = function ($amount) use ($decimal, $currencyCode) {
+            $formatted = number_format((float) $amount, $decimal, '.', ',');
+            return $currencyCode !== '' ? "{$formatted} {$currencyCode}" : $formatted;
+        };
+
+        $customerName = trim((string) ($customer->name ?? ''));
+        $greeting = $customerName !== '' ? "Dear {$customerName}," : 'Dear Valued Customer,';
+        $saleDate = !empty($sale->created_at) ? date('d-m-Y', strtotime($sale->created_at)) : date('d-m-Y');
+
+        $productSales = Product_Sale::where('sale_id', $sale->id)->get();
+        $itemLines = [];
+        foreach ($productSales as $idx => $ps) {
+            $product = Product::select('name')->find($ps->product_id);
+            $itemName = $product ? $product->name : 'Item';
+            if (!empty($ps->variant_id)) {
+                $variant = Variant::select('name')->find($ps->variant_id);
+                if ($variant) {
+                    $itemName .= " [{$variant->name}]";
+                }
+            }
+            $unitCode = '';
+            if (!empty($ps->sale_unit_id)) {
+                $unit = Unit::select('unit_code')->find($ps->sale_unit_id);
+                if ($unit && !empty($unit->unit_code)) {
+                    $unitCode = ' ' . $unit->unit_code;
+                }
+            }
+            $qty = rtrim(rtrim(number_format((float) $ps->qty, 2, '.', ''), '0'), '.');
+            $itemLines[] = ($idx + 1) . ". {$itemName} x {$qty}{$unitCode} = " . $fmt($ps->total);
+        }
+
+        $totalDiscount = (float) ($sale->order_discount ?? 0) + (float) ($sale->coupon_discount ?? 0);
+        $totalTax = (float) ($sale->order_tax ?? 0) + (float) ($sale->total_tax ?? 0);
+        $shipping = (float) ($sale->shipping_cost ?? 0);
+        $grandTotal = (float) ($sale->grand_total ?? 0);
+        $paidAmount = (float) ($sale->paid_amount ?? 0);
+        $dueAmount = max(0, $grandTotal - $paidAmount);
+
+        $lines = [
+            '*Rong Mela*',
+            $greeting,
+            'Thank you for shopping with *Rong Mela*! Here are your purchase details:',
+            '',
+            '*Invoice No:* ' . ($sale->reference_no ?? $sale->id),
+            '*Date:* ' . $saleDate,
+        ];
+
+        if (!empty($itemLines)) {
+            $lines[] = '';
+            $lines[] = '*Items Purchased:*';
+            foreach ($itemLines as $line) {
+                $lines[] = $line;
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = '*Subtotal:* ' . $fmt($sale->total_price ?? $grandTotal);
+        if ($totalDiscount > 0.001) {
+            $lines[] = '*Discount:* ' . $fmt($totalDiscount);
+        }
+        if ($totalTax > 0.001) {
+            $lines[] = '*Tax:* ' . $fmt($totalTax);
+        }
+        if ($shipping > 0.001) {
+            $lines[] = '*Shipping:* ' . $fmt($shipping);
+        }
+        $lines[] = '*Grand Total:* ' . $fmt($grandTotal);
+        $lines[] = '*Paid:* ' . $fmt($paidAmount);
+        if ($dueAmount > 0.001) {
+            $lines[] = '*Due:* ' . $fmt($dueAmount);
+        }
+
+        $lines[] = '';
+        $lines[] = 'We truly appreciate your business and look forward to welcoming you again soon. Please visit *Rong Mela*, 165 Number Shop, New Market, Khulna again!';
+
+        return implode("\n", $lines);
+    }
+
+    private function openWhatsappDesktopOrWeb($customer, $sale, string $phone)
+    {
+        $encodedText = rawurlencode($this->buildWebWhatsappSaleMessage($customer, $sale));
+        $appUrl = "whatsapp://send?phone={$phone}&text={$encodedText}";
+        $webUrl = "https://web.whatsapp.com/send/?phone={$phone}&text={$encodedText}";
+
+        return view('backend.sale.whatsapp_redirect', compact('appUrl', 'webUrl', 'phone'));
+    }
+
+    public function sendViaWebWhatsapp($id)
+    {
+        $sale = Sale::find($id);
+        if (!$sale) {
+            return redirect()->back()->with('not_permitted', 'Sale not found.');
+        }
+
+        $customer = Customer::find($sale->customer_id);
+        $phone = $this->resolveWhatsappPhoneForWeb($customer);
+        if (!$phone) {
+            return redirect()->back()->with('not_permitted', 'Customer does not have a valid WhatsApp or phone number.');
+        }
+
+        return $this->openWhatsappDesktopOrWeb($customer, $sale, $phone);
+    }
+
     private function buildInvoiceWhatsappMessage($customer, $sale): string
     {
         $customerName = trim($customer->name ?? '');
@@ -1547,7 +1692,7 @@ class SaleController extends Controller
         $referenceNo = trim((string) ($sale->reference_no ?? ''));
         $invoicePart = $referenceNo !== '' ? " (Invoice #{$referenceNo})" : '';
 
-        return "{$greeting}\n\nThank you for shopping with Rong Mela Shop! Please find your invoice{$invoicePart} attached.\n\nWe truly appreciate your business and look forward to welcoming you again soon!";
+        return "{$greeting}\n\nThank you for shopping with Rong Mela! Please find your invoice{$invoicePart} attached.\n\nWe truly appreciate your business and look forward to welcoming you again soon. Please visit Rong Mela, 165 Number Shop, New Market, Khulna again!";
     }
 
     private function sendSaleInvoicePdfViaWhatsapp($customer, $sale, string $phone)
@@ -1786,28 +1931,19 @@ class SaleController extends Controller
             return response()->json(['error' => 'Sale not found'], 404);
         }
 
-        $name = $customer->name;
-        $phone = preg_replace('/\D/', '', $customer->wa_number ?? '');
-        $referenceNo = $sale->reference_no; // Get the reference number from the sale
-        $invoice = url('sales/gen_invoice/' . $sale->id); // Generate invoice URL
-
-        // Create personalized text message
-        $text = urlencode(
-            "Dear {$name},\n\n" .
-            "Thank you for shopping with Rong Mela Shop! Your invoice number is {$referenceNo}.\n" .
-            "View Invoice: {$invoice}\n\n" .
-            "We truly appreciate your business and look forward to welcoming you again soon!\n\n" .
-            "Best regards,\nRong Mela Shop"
-        );
+        $phone = $this->resolveWhatsappPhoneForWeb($customer);
 
         $settings = WhatsappSetting::first();
         if (!$settings || empty($settings->phone_number_id) || empty($settings->permanent_access_token)) {
-            // Construct WhatsApp URL with customer phone and personalized message
-            $url = "https://web.whatsapp.com/send/?phone=$phone&text=$text";
-            // Redirect to WhatsApp
-            return redirect()->away($url);
+            if (!$phone) {
+                return back()->with('not_permitted', 'Customer does not have a valid WhatsApp or phone number.');
+            }
+            return $this->openWhatsappDesktopOrWeb($customer, $sale, $phone);
         }
         else {
+            if (!$phone) {
+                return back()->with('not_permitted', 'Customer does not have a valid WhatsApp or phone number.');
+            }
             $result = $this->sendSaleInvoicePdfViaWhatsapp($customer, $sale, $phone);
             // 6️⃣ Response
             if ($result['success'] ?? false) {
