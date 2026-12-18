@@ -144,6 +144,7 @@
                     <th>{{__('db.Quantity')}}</th>
                     <th>{{__('db.Unit')}}</th>
                     <th>{{__('db.Price')}}</th>
+                    <th>{{ _trans('MRP Price', 'MRP Price') }}</th>
                     @if($role_id <= 2)
                         <th>{{__('db.Cost')}}</th>
                         <th>{{__('db.Stock Worth') . '(' . __('db.Price') . '/' . __('db.Cost') . ')'}}</th>
@@ -284,7 +285,7 @@
     }
 
     var role_id = <?php echo json_encode($role_id) ?>;
-    var columns = [{"data": "key"},{"data": "name"},{"data": "code"},{"data": "brand"},{"data": "category"},{"data": "qty"},{"data": "unit"},{"data": "price"}];
+    var columns = [{"data": "key"},{"data": "name"},{"data": "code"},{"data": "brand"},{"data": "category"},{"data": "qty"},{"data": "unit"},{"data": "price"},{"data": "mrp"}];
     if(role_id <= 2) {
         columns.push({"data": "cost"});
         columns.push({"data": "stock_worth"});
@@ -370,6 +371,7 @@
             '</p><p>{{__("db.Unit")}}: '+product[5]+
             (role_id < 3 ? '</p><p>{{__("db.Cost")}}: '+product[6] : '') +
             '</p><p>{{__("db.Price")}}: '+product[7]+
+            '</p><p>{{ _trans("MRP Price", "MRP Price") }}: '+(product[22] ?? 'N/A')+
             '</p><p>{{__("db.Tax")}}: '+product[8]+
             '</p><p>{{__("db.Tax Method")}} : '+product[9]+
             '</p><p>{{__("db.Alert Quantity")}} : '+product[10]+
@@ -738,7 +740,7 @@
             'columnDefs': [
                 {
                     "orderable": false,
-                    'targets': role_id <= 2 ? [0, 10] : [0, 8],
+                    'targets': [0, columns.length - 1],
                 },
                 {
                     'render': function(data, type, row, meta){

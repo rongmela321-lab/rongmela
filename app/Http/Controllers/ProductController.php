@@ -44,8 +44,18 @@ class ProductController extends Controller
     use CacheForget;
     use TenantInfo;
 
+    private function ensureProductMrpColumn(): void
+    {
+        if (!\Schema::hasColumn('products', 'mrp')) {
+            \Schema::table('products', function ($table) {
+                $table->double('mrp')->nullable()->after('wholesale_price');
+            });
+        }
+    }
+
     public function index(Request $request)
     {
+        $this->ensureProductMrpColumn();
         $role = Role::find(Auth::user()->role_id);
         if($role->hasPermissionTo('products-index')){
             $lims_warehouse_list = Warehouse::where('is_active', true)->get();
@@ -100,6 +110,7 @@ class ProductController extends Controller
 
     public function productData(Request $request)
     {
+        $this->ensureProductMrpColumn();
         $columns = [
             1 => 'name',
             2 => 'code',
@@ -108,7 +119,8 @@ class ProductController extends Controller
             5 => 'qty',
             6 => 'unit_id',
             7 => 'price',
-            8 => 'cost',
+            8 => 'mrp',
+            9 => 'cost',
         ];
 
         $filtered_data = [
@@ -313,6 +325,7 @@ class ProductController extends Controller
             }
 
             $nestedData['price'] = $product->price;
+            $nestedData['mrp'] = ($product->mrp !== null && $product->mrp !== '') ? $product->mrp : 'N/A';
             $nestedData['cost'] = $product->cost;
 
             if (config('currency_position') == 'prefix') {
@@ -405,7 +418,8 @@ class ProductController extends Controller
                 ' "'.$product->image.'"',
                 ' "'.$product->is_variant.'"',
                 '"'.@$nestedData['combo_unit'].'"',
-                '"'.@$nestedData['wastage_percent'].'"]'
+                '"'.@$nestedData['wastage_percent'].'"',
+                '"'.$nestedData['mrp'].'"]'
             );
 
             $data[] = $nestedData;
@@ -421,6 +435,7 @@ class ProductController extends Controller
 
     public function create()
     {
+        $this->ensureProductMrpColumn();
         $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
         if ($role->hasPermissionTo('products-add')){
             $lims_product_list_without_variant = $this->productWithoutVariant();
@@ -473,16 +488,19 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
+        $this->ensureProductMrpColumn();
         $this->validate($request, [
             'code' => [
                 'max:255',
                     Rule::unique('products')->where(function ($query) {
                     return $query->where('is_active', 1);
                 }),
-            ]
+            ],
+            'mrp' => 'nullable|numeric|min:0',
         ]);
 
         $data = $request->except('image', 'file');
+        $data['mrp'] = (isset($data['mrp']) && $data['mrp'] !== '') ? $data['mrp'] : null;
 
         // handle warranty and guarantee
         if (!isset($data['warranty'])) {
@@ -1179,6 +1197,7 @@ class ProductController extends Controller
 
     public function edit($id)
     {
+        $this->ensureProductMrpColumn();
         $role = Role::firstOrCreate(['id' => Auth::user()->role_id]);
         if ($role->hasPermissionTo('products-edit')) {
             $lims_product_list_without_variant = $this->productWithoutVariant();
@@ -1243,6 +1262,8 @@ class ProductController extends Controller
             return redirect()->back()->with('not_permitted', __('db.This feature is disable for demo!'));
         }
 
+        $this->ensureProductMrpColumn();
+
         DB::beginTransaction();
         try {
             $this->validate($request, [
@@ -1251,11 +1272,13 @@ class ProductController extends Controller
                     Rule::unique('products')->ignore($request->input('id'))->where(function ($query) {
                         return $query->where('is_active', 1);
                     }),
-                ]
+                ],
+                'mrp' => 'nullable|numeric|min:0',
             ]);
 
             $lims_product_data = Product::findOrFail($request->input('id'));
             $data = $request->except('image', 'file', 'prev_img');
+            $data['mrp'] = (isset($data['mrp']) && $data['mrp'] !== '') ? $data['mrp'] : null;
             $data['name'] = htmlspecialchars(trim($data['name']), ENT_QUOTES);
             $data['profit_margin_type'] = $request->input('profit_margin_type', 'percentage');
             $data['profit_margin'] = $request->input('profit_margin', 0);

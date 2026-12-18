@@ -303,6 +303,12 @@
                                 </div>
                                 <div class="col-md-4">
                                     <div class="form-group">
+                                        <label>{{ _trans('MRP Price', 'MRP Price') }}</label>
+                                        <input type="number" name="mrp" class="form-control" value="{{$lims_product_data->mrp}}" step="any" min="0">
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-group">
                                         <label>{{__('db.Daily Sale Objective')}} </label>
                                         <input type="number" name="daily_sale_objective" class="form-control" step="any" value="{{$lims_product_data->daily_sale_objective}}">
                                     </div>
