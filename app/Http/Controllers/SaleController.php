@@ -1445,17 +1445,7 @@ class SaleController extends Controller
                     }
                     // Mode 2: Auto Invoice PDF (When POS Setting is NOT checked, BUT on POS sale checkout "send_whatsapp" IS checked)
                     elseif (!empty($data['send_whatsapp'])) {
-                        $view = $this->genInvoice($lims_sale_data->id);
-                        $htmlContent = $view->render();
-
-                        $whRequest = new Request([
-                            'receiver_phone' => [$customerPhone],
-                            'html_content' => $htmlContent,
-                            'message' => 'Invoice',
-                        ]);
-
-                        $whpcon = new \App\Http\Controllers\WhatsappController();
-                        $whpcon->sendMessage($whRequest);
+                        $this->sendSaleInvoicePdfViaWhatsapp($customer, $lims_sale_data, $customerPhone);
                     }
                 }
             } else {
@@ -1548,6 +1538,33 @@ class SaleController extends Controller
         }
 
         return null;
+    }
+
+    private function buildInvoiceWhatsappMessage($customer, $sale): string
+    {
+        $customerName = trim($customer->name ?? '');
+        $greeting = $customerName !== '' ? "Dear {$customerName}," : 'Dear Valued Customer,';
+        $referenceNo = trim((string) ($sale->reference_no ?? ''));
+        $invoicePart = $referenceNo !== '' ? " (Invoice #{$referenceNo})" : '';
+
+        return "{$greeting}\n\nThank you for shopping with Rong Mela Shop! Please find your invoice{$invoicePart} attached.\n\nWe truly appreciate your business and look forward to welcoming you again soon!";
+    }
+
+    private function sendSaleInvoicePdfViaWhatsapp($customer, $sale, string $phone)
+    {
+        $view = $this->genInvoice($sale->id);
+        $htmlContent = $view->render();
+        $referenceNo = trim((string) ($sale->reference_no ?? $sale->id));
+
+        $whRequest = new Request([
+            'receiver_phone' => [$phone],
+            'html_content' => $htmlContent,
+            'file_name' => 'Invoice_' . $referenceNo,
+            'message' => $this->buildInvoiceWhatsappMessage($customer, $sale),
+        ]);
+
+        $whpcon = new \App\Http\Controllers\WhatsappController();
+        return $whpcon->sendMessage($whRequest);
     }
 
     /**
@@ -1775,11 +1792,13 @@ class SaleController extends Controller
         $invoice = url('sales/gen_invoice/' . $sale->id); // Generate invoice URL
 
         // Create personalized text message
-        $text = urlencode(__('db.Dear') . ' ' . $name . ', ' .
-                            __('db.Thank you for your purchase! Your invoice number is') . ' ' . $referenceNo . "\n" .
-                            __('db.If you have any questions or concerns, please don\'t hesitate to reach out to us We are here to help!') . "\n" . $invoice . "\n" .
-                            __('db.Best regards') . ",\n" .
-                            $company);
+        $text = urlencode(
+            "Dear {$name},\n\n" .
+            "Thank you for shopping with Rong Mela Shop! Your invoice number is {$referenceNo}.\n" .
+            "View Invoice: {$invoice}\n\n" .
+            "We truly appreciate your business and look forward to welcoming you again soon!\n\n" .
+            "Best regards,\nRong Mela Shop"
+        );
 
         $settings = WhatsappSetting::first();
         if (!$settings || empty($settings->phone_number_id) || empty($settings->permanent_access_token)) {
@@ -1789,18 +1808,7 @@ class SaleController extends Controller
             return redirect()->away($url);
         }
         else {
-            $view  = $this->genInvoice($sale->id);
-            $htmlContent = $view->render();
-            // Get HTML content
-
-            $request = new Request([
-                'receiver_phone' => [$phone],
-                'html_content' => $htmlContent,
-                'message' =>  __('db.Invoice'),
-            ]);
-
-            $whpcon = new \App\Http\Controllers\WhatsappController();
-            $result = $whpcon->sendMessage($request);
+            $result = $this->sendSaleInvoicePdfViaWhatsapp($customer, $sale, $phone);
             // 6️⃣ Response
             if ($result['success'] ?? false) {
                 return back()->with('message', $result['message']);

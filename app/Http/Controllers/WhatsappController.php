@@ -138,6 +138,7 @@ class WhatsappController extends Controller
             'receiver_phone.*' => 'required|regex:/^[0-9]+$/',
             'template_info' => 'nullable',
             'message' => 'nullable|string',
+            'file_name' => 'nullable|string',
             'attachment' => 'nullable|file|max:10240',
             'attachment_type' => 'nullable|in:image,document',
             'html_content' => 'nullable|string'
@@ -161,10 +162,16 @@ class WhatsappController extends Controller
             ])->loadHTML($cleanHtml)->save($tempPath);
             //PDF::loadHTML($data['html_content'])->save($tempPath);
 
+            $rawFileName = !empty($data['file_name']) ? $data['file_name'] : 'Invoice';
+            $sanitizedFileName = preg_replace('/[^A-Za-z0-9_\-\.]/', '_', $rawFileName);
+            if (!str_ends_with(strtolower($sanitizedFileName), '.pdf')) {
+                $sanitizedFileName .= '.pdf';
+            }
+
             //Convert PDF to UploadedFile
             $pdfFile = new UploadedFile(
                 $tempPath,
-                $data['message'].'.pdf',
+                $sanitizedFileName,
                 'application/pdf',
                 null,
                 true

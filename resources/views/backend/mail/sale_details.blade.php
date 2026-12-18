@@ -122,7 +122,7 @@
                             </tbody>
                         </table>
 
-                        <p>Thank You</p>
+                        <p>Thank you for shopping with Rong Mela Shop! We truly appreciate your business and look forward to welcoming you again soon.</p>
                     </td>
                 </tr>
               </table>
