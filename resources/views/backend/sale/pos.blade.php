@@ -1839,6 +1839,10 @@
                                         <td id="card_to_cash_transfer" class="text-right">0</td>
                                     </tr>
                                     <tr>
+                                        <td>{{ _trans('Cash in Hand to Card/Bank', 'Cash in Hand to Card/Bank') }}:</td>
+                                        <td id="cash_to_bank_transfer" class="text-right">0</td>
+                                    </tr>
+                                    <tr>
                                         <td><strong>{{ _trans('Daily Cash (After Expense)', 'Daily Cash (After Expense)') }}:</strong></td>
                                         <td id="daily_cash" class="text-right font-weight-bold text-primary">0</td>
                                     </tr>
@@ -3244,6 +3248,7 @@
                 $('#register-details-modal #total_sale_return').text(data['total_sale_return']);
                 $('#register-details-modal #total_expense').text(data['total_expense']);
                 $('#register-details-modal #card_to_cash_transfer').text(data['card_to_cash_transfer']);
+                $('#register-details-modal #cash_to_bank_transfer').text(data['cash_to_bank_transfer']);
                 $('#register-details-modal #daily_cash').text(data['daily_cash']);
                 $('#register-details-modal #total_cash').text(data['total_cash']);
                 $('#register-details-modal #total_balance').text(data['total_balance']);

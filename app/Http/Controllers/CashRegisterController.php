@@ -79,19 +79,34 @@ class CashRegisterController extends Controller
 			MoneyTransfer::where(function($q) {
 				$q->whereNull('cash_register_id')->orWhere('cash_register_id', 0);
 			})
-			->where('to_account_id', $defaultAccountId)
-			->where('from_account_id', '!=', $defaultAccountId)
+			->where(function($q) use ($defaultAccountId) {
+				$q->where(function($sub) use ($defaultAccountId) {
+					$sub->where('to_account_id', $defaultAccountId)
+						->where('from_account_id', '!=', $defaultAccountId);
+				})->orWhere(function($sub) use ($defaultAccountId) {
+					$sub->where('from_account_id', $defaultAccountId)
+						->where('to_account_id', '!=', $defaultAccountId);
+				});
+			})
 			->where('created_at', '>=', $cash_register_data->created_at)
 			->update(['cash_register_id' => $cash_register_data->id]);
 		}
+	}
+
+	private function getDefaultCashAccountId(): ?int
+	{
+		$defaultAccountId = Account::where('is_default', true)->value('id');
+		if (!$defaultAccountId) {
+			$defaultAccountId = Account::whereRaw('LOWER(name) = ?', ['cash in hand'])->value('id');
+		}
+		return $defaultAccountId ? (int) $defaultAccountId : null;
 	}
 
 	public function getDetails($id)
 	{
 		$this->ensureMoneyTransferCashRegisterColumn();
 		$cash_register_data = CashRegister::find($id);
-		$defaultAccountId = Account::where('is_default', true)->value('id');
-		$defaultAccountId = $defaultAccountId ? (int) $defaultAccountId : null;
+		$defaultAccountId = $this->getDefaultCashAccountId();
 
 		if ($cash_register_data && $cash_register_data->status) {
 			$this->linkUnassignedTransactions($cash_register_data, $defaultAccountId);
@@ -152,9 +167,15 @@ class CashRegisterController extends Controller
 				->where('from_account_id', '!=', $defaultAccountId)
 				->sum('amount')
 			: 0;
+		$data['cash_to_bank_transfer'] = $defaultAccountId
+			? MoneyTransfer::where('cash_register_id', $cash_register_data->id)
+				->where('from_account_id', $defaultAccountId)
+				->where('to_account_id', '!=', $defaultAccountId)
+				->sum('amount')
+			: 0;
 		$deductions = $data['total_sale_return'] + $data['total_expense'] + $data['total_supplier_payment'];
 		$data['daily_cash'] = $data['cash_payment'] - $deductions;
-		$data['total_cash'] = $data['cash_in_hand'] + $data['cash_payment'] + $data['card_to_cash_transfer'] - $deductions;
+		$data['total_cash'] = $data['cash_in_hand'] + $data['cash_payment'] + $data['card_to_cash_transfer'] - $data['cash_to_bank_transfer'] - $deductions;
 		$data['total_balance'] = $data['cash_in_hand'] + $data['total_payment'] - $deductions;
 		$data['status'] = $cash_register_data->status;
 		return $data;
@@ -165,8 +186,7 @@ class CashRegisterController extends Controller
 		$this->ensureMoneyTransferCashRegisterColumn();
 		$cash_register_data = CashRegister::find($request->cash_register_id);
 		if ($cash_register_data) {
-			$defaultAccountId = Account::where('is_default', true)->value('id');
-			$this->linkUnassignedTransactions($cash_register_data, $defaultAccountId ? (int) $defaultAccountId : null);
+			$this->linkUnassignedTransactions($cash_register_data, $this->getDefaultCashAccountId());
 
 			$cash_register_data->closing_balance = $request->closing_balance;
 			$cash_register_data->actual_cash = $request->actual_cash;
