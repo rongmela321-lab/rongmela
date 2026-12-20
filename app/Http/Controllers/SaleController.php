@@ -1588,7 +1588,7 @@ class SaleController extends Controller
         };
 
         $customerName = trim((string) ($customer->name ?? ''));
-        $greeting = $customerName !== '' ? "Dear {$customerName}," : 'Dear Valued Customer,';
+        $greeting = $customerName !== '' ? "প্রিয় {$customerName}," : 'প্রিয় সম্মানিত ক্রেতা,';
         $saleDate = !empty($sale->created_at) ? date('d-m-Y', strtotime($sale->created_at)) : date('d-m-Y');
 
         $productSales = Product_Sale::where('sale_id', $sale->id)->get();
@@ -1621,41 +1621,41 @@ class SaleController extends Controller
         $dueAmount = max(0, $grandTotal - $paidAmount);
 
         $lines = [
-            '*Rong Mela*',
+            '*রং মেলা*',
             $greeting,
-            'Thank you for shopping with *Rong Mela*! Here are your purchase details:',
+            '*রং মেলা*-তে কেনাকাটা করার জন্য আপনাকে আন্তরিক ধন্যবাদ! আপনার ক্রয়ের বিস্তারিত নিচে দেওয়া হলো:',
             '',
-            '*Invoice No:* ' . ($sale->reference_no ?? $sale->id),
-            '*Date:* ' . $saleDate,
+            '*ইনভয়েস নম্বর:* ' . ($sale->reference_no ?? $sale->id),
+            '*তারিখ:* ' . $saleDate,
         ];
 
         if (!empty($itemLines)) {
             $lines[] = '';
-            $lines[] = '*Items Purchased:*';
+            $lines[] = '*কেনা পণ্যসমূহ:*';
             foreach ($itemLines as $line) {
                 $lines[] = $line;
             }
         }
 
         $lines[] = '';
-        $lines[] = '*Subtotal:* ' . $fmt($sale->total_price ?? $grandTotal);
+        $lines[] = '*মোট মূল্য:* ' . $fmt($sale->total_price ?? $grandTotal);
         if ($totalDiscount > 0.001) {
-            $lines[] = '*Discount:* ' . $fmt($totalDiscount);
+            $lines[] = '*ছাড়:* ' . $fmt($totalDiscount);
         }
         if ($totalTax > 0.001) {
-            $lines[] = '*Tax:* ' . $fmt($totalTax);
+            $lines[] = '*ভ্যাট/ট্যাক্স:* ' . $fmt($totalTax);
         }
         if ($shipping > 0.001) {
-            $lines[] = '*Shipping:* ' . $fmt($shipping);
+            $lines[] = '*ডেলিভারি চার্জ:* ' . $fmt($shipping);
         }
-        $lines[] = '*Grand Total:* ' . $fmt($grandTotal);
-        $lines[] = '*Paid:* ' . $fmt($paidAmount);
+        $lines[] = '*সর্বমোট:* ' . $fmt($grandTotal);
+        $lines[] = '*পরিশোধিত:* ' . $fmt($paidAmount);
         if ($dueAmount > 0.001) {
-            $lines[] = '*Due:* ' . $fmt($dueAmount);
+            $lines[] = '*বাকি:* ' . $fmt($dueAmount);
         }
 
         $lines[] = '';
-        $lines[] = 'We truly appreciate your business and look forward to welcoming you again soon. Please visit *Rong Mela*, 165 Number Shop, New Market, Khulna again!';
+        $lines[] = 'আমাদের সাথে থাকার জন্য আপনাকে অসংখ্য ধন্যবাদ। আশা করি খুব শীঘ্রই আপনাকে আবারও স্বাগত জানাতে পারব। অনুগ্রহ করে আবার আসুন — *রং মেলা*, ১৬৫ নম্বর দোকান, নিউ মার্কেট, খুলনা!';
 
         return implode("\n", $lines);
     }
